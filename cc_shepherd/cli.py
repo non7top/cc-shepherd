@@ -36,7 +36,7 @@ def _session_rows(peers, last_poked):
 
 def _print_session_table(peers, last_poked=None):
     last_poked = last_poked or {}
-    print(f"{'NAME':<30}{'PID':<10}{'STATUS':<10}{'LAST POKED':<12}SOCKET")
+    print(f"{'NAME':<30}{'PID':<10}{'STATUS':<10}{'LAST POKED (GIT TEST)':<24}SOCKET")  # TEMP marker: verifying git+file:// refresh, revert after test
     for name, pid, status, poked, socket in _session_rows(peers, last_poked):
         print(f"{name:<30}{pid:<10}{status:<10}{poked:<12}{socket}")
 
