@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cc-shepherd"
+version = "0.1.0"
+description = "Claude Code peer for the claude-chatter-mcp cross-session messaging protocol, without cross-session key reading."
+readme = "project.md"
+requires-python = ">=3.10"
+dependencies = [
+    "claude-chatter-mcp @ git+https://github.com/non7top/claude-chatter-mcp.git",
+]
+
+[project.scripts]
+cc-shepherd = "cc_shepherd.cli:main"
+
+[tool.setuptools]
+packages = ["cc_shepherd"]

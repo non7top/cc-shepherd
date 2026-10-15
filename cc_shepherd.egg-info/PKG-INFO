@@ -1,0 +1,18 @@
+Metadata-Version: 2.4
+Name: cc-shepherd
+Version: 0.1.0
+Summary: Claude Code peer for the claude-chatter-mcp cross-session messaging protocol, without cross-session key reading.
+Requires-Python: >=3.10
+Description-Content-Type: text/markdown
+Requires-Dist: claude-chatter-mcp @ git+https://github.com/non7top/claude-chatter-mcp.git
+
+- a watcher process over the coding sessions.
+- would subscribe to claude code sessions on the "got to idle" events
+- would also poke idle sessions every 10 minutes
+
+- would send them the questions:
+  - has it completed the tasks
+  - has it completed all the work it has been instructed to do
+  - did it face any real blockers, that prevent further work?
+  - can the work continue and the questions be clarified after
+  - if in the GH repo, are there any open issues that can be worked on
