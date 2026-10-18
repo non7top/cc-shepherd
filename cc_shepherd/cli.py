@@ -9,6 +9,8 @@ import logging
 from .protocol import ClaudeMessagingProtocol
 from .daemon import run_poke_loop, DEFAULT_INTERVAL_SECONDS, DEFAULT_WATCH_INTERVAL_SECONDS, DEFAULT_POKE_MESSAGE
 from .state import read_last_poked
+from .display import session_rows, COLUMN_HEADER, format_row
+from .tui import run_with_ui
 
 logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("cc_shepherd")
@@ -16,29 +18,11 @@ logger = logging.getLogger("cc_shepherd")
 DEFAULT_LIST_REFRESH_SECONDS = 60  # 1 minute
 
 
-def _format_ago(timestamp):
-    if timestamp is None:
-        return "never"
-    delta = max(0, time.time() - timestamp)
-    if delta < 60:
-        return f"{int(delta)}s ago"
-    if delta < 3600:
-        return f"{int(delta // 60)}m ago"
-    return f"{int(delta // 3600)}h ago"
-
-
-def _session_rows(peers, last_poked):
-    rows = []
-    for name, peer in sorted(peers.items()):
-        rows.append((name, str(peer.get("pid")), str(peer.get("status")), _format_ago(last_poked.get(name)), peer.get("socket") or ""))
-    return rows
-
-
 def _print_session_table(peers, last_poked=None):
     last_poked = last_poked or {}
-    print(f"{'NAME':<30}{'PID':<10}{'STATUS':<10}{'LAST POKED':<12}SOCKET")
-    for name, pid, status, poked, socket in _session_rows(peers, last_poked):
-        print(f"{name:<30}{pid:<10}{status:<10}{poked:<12}{socket}")
+    print(COLUMN_HEADER)
+    for name, pid, status, poked, socket in session_rows(peers, last_poked):
+        print(format_row(name, pid, status, poked, socket))
 
 
 def _run_watch_list(protocol, refresh_seconds):
@@ -64,14 +48,12 @@ def _run_watch_list(protocol, refresh_seconds):
                 stdscr.erase()
                 header = f"cc-shepherd  |  {len(peers)} active  |  refresh {refresh_seconds}s  |  {time.strftime('%H:%M:%S')}  |  q to quit"
                 stdscr.addstr(0, 0, header[: max_x - 1])
-                col_header = f"{'NAME':<30}{'PID':<10}{'STATUS':<10}{'LAST POKED':<12}SOCKET"
-                stdscr.addstr(2, 0, col_header[: max_x - 1])
+                stdscr.addstr(2, 0, COLUMN_HEADER[: max_x - 1])
                 row = 3
-                for name, pid, status, poked, socket in _session_rows(peers, last_poked):
+                for name, pid, status, poked, socket in session_rows(peers, last_poked):
                     if row >= max_y - 1:
                         break
-                    line = f"{name:<30}{pid:<10}{status:<10}{poked:<12}{socket}"
-                    stdscr.addstr(row, 0, line[: max_x - 1])
+                    stdscr.addstr(row, 0, format_row(name, pid, status, poked, socket)[: max_x - 1])
                     row += 1
                 stdscr.refresh()
                 next_draw = now + refresh_seconds
@@ -99,6 +81,11 @@ def main():
     )
     parser.add_argument("--list-refresh", type=int, default=DEFAULT_LIST_REFRESH_SECONDS, help="Seconds between refreshes for --watch-list (default: 60)")
     parser.add_argument("--send", nargs=2, metavar=("SESSION", "MESSAGE"), help="Send one message and exit (no loop)")
+    parser.add_argument(
+        "--ui", dest="ui", action="store_true", default=None,
+        help="Show the live session table alongside the poke loop, in the same process (default: on when stdout is a terminal)",
+    )
+    parser.add_argument("--no-ui", dest="ui", action="store_false", help="Plain scrolling log output instead of the live table")
     args = parser.parse_args()
 
     protocol = ClaudeMessagingProtocol(bridge_socket_path=args.socket, session_name=args.name)
@@ -120,6 +107,11 @@ def main():
         result = asyncio.run(protocol.send_to_claude(session, message))
         print(result)
         sys.exit(0 if result.get("success") else 1)
+
+    use_ui = args.ui if args.ui is not None else sys.stdout.isatty()
+    if use_ui:
+        run_with_ui(protocol, args.interval, args.watch_interval, args.message, args.list_refresh)
+        return
 
     async def _run():
         stop_event = asyncio.Event()
