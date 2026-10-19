@@ -25,6 +25,12 @@ logger = logging.getLogger("cc_shepherd")
 DEFAULT_LIST_REFRESH_SECONDS = 60  # 1 minute
 
 
+def _set_terminal_title(title):
+    if sys.stdout.isatty():
+        sys.stdout.write(f"\033]0;{title}\007")
+        sys.stdout.flush()
+
+
 def _print_session_table(peers, last_poked=None):
     last_poked = last_poked or {}
     print(COLUMN_HEADER)
@@ -114,6 +120,7 @@ def main():
         return
 
     if args.watch_list:
+        _set_terminal_title(f"cc-shepherd --watch-list ({args.name})")
         try:
             _run_watch_list(protocol, args.list_refresh)
         except KeyboardInterrupt:
@@ -125,6 +132,8 @@ def main():
         result = asyncio.run(protocol.send_to_claude(session, message))
         print(result)
         sys.exit(0 if result.get("success") else 1)
+
+    _set_terminal_title(f"cc-shepherd ({args.name})")
 
     use_ui = args.ui if args.ui is not None else sys.stdout.isatty()
     if use_ui:
