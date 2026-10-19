@@ -28,7 +28,10 @@ class _DequeLogHandler(logging.Handler):
         self.buffer.append(self.format(record))
 
 
-def run_with_ui(protocol, interval_seconds, watch_interval_seconds, poke_message, list_refresh_seconds):
+def run_with_ui(
+    protocol, idle_threshold_seconds, max_early_pokes, backoff_interval_seconds,
+    watch_interval_seconds, poke_message, list_refresh_seconds,
+):
     log_buffer = deque(maxlen=LOG_BUFFER_LINES)
     handler = _DequeLogHandler(log_buffer)
     handler.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(message)s"))
@@ -39,14 +42,20 @@ def run_with_ui(protocol, interval_seconds, watch_interval_seconds, poke_message
     try:
         curses.wrapper(
             lambda stdscr: asyncio.run(
-                _async_main(stdscr, protocol, interval_seconds, watch_interval_seconds, poke_message, list_refresh_seconds, log_buffer)
+                _async_main(
+                    stdscr, protocol, idle_threshold_seconds, max_early_pokes, backoff_interval_seconds,
+                    watch_interval_seconds, poke_message, list_refresh_seconds, log_buffer,
+                )
             )
         )
     finally:
         root_logger.handlers = original_handlers
 
 
-async def _async_main(stdscr, protocol, interval_seconds, watch_interval_seconds, poke_message, list_refresh_seconds, log_buffer):
+async def _async_main(
+    stdscr, protocol, idle_threshold_seconds, max_early_pokes, backoff_interval_seconds,
+    watch_interval_seconds, poke_message, list_refresh_seconds, log_buffer,
+):
     curses.curs_set(0)
     stdscr.nodelay(True)
 
@@ -60,7 +69,9 @@ async def _async_main(stdscr, protocol, interval_seconds, watch_interval_seconds
 
     poke_task = asyncio.create_task(run_poke_loop(
         protocol,
-        interval_seconds=interval_seconds,
+        idle_threshold_seconds=idle_threshold_seconds,
+        max_early_pokes=max_early_pokes,
+        backoff_interval_seconds=backoff_interval_seconds,
         watch_interval_seconds=watch_interval_seconds,
         poke_message=poke_message,
         stop_event=stop_event,

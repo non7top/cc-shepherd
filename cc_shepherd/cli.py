@@ -7,7 +7,14 @@ import argparse
 import logging
 
 from .protocol import ClaudeMessagingProtocol
-from .daemon import run_poke_loop, DEFAULT_INTERVAL_SECONDS, DEFAULT_WATCH_INTERVAL_SECONDS, DEFAULT_POKE_MESSAGE
+from .daemon import (
+    run_poke_loop,
+    DEFAULT_IDLE_THRESHOLD_SECONDS,
+    DEFAULT_MAX_EARLY_POKES,
+    DEFAULT_BACKOFF_INTERVAL_SECONDS,
+    DEFAULT_WATCH_INTERVAL_SECONDS,
+    DEFAULT_POKE_MESSAGE,
+)
 from .state import read_last_poked
 from .display import session_rows, COLUMN_HEADER, format_row
 from .tui import run_with_ui
@@ -71,8 +78,19 @@ def main():
     )
     parser.add_argument("--name", help="Session name to announce (default: derived from cwd)")
     parser.add_argument("--socket", help="Bridge socket path override")
-    parser.add_argument("--interval", type=int, default=DEFAULT_INTERVAL_SECONDS, help="Seconds between periodic re-pokes of a still-idle session (default: 600)")
-    parser.add_argument("--watch-interval", type=int, default=DEFAULT_WATCH_INTERVAL_SECONDS, help="Seconds between checks for got-to-idle transitions (default: 20)")
+    parser.add_argument(
+        "--idle-threshold", type=int, default=DEFAULT_IDLE_THRESHOLD_SECONDS,
+        help="Seconds a session must stay continuously idle before it's first poked, and the poke cadence for the first --max-early-pokes pokes (default: 900 / 15min)",
+    )
+    parser.add_argument(
+        "--max-early-pokes", type=int, default=DEFAULT_MAX_EARLY_POKES,
+        help="How many pokes to send at --idle-threshold cadence before backing off to --backoff-interval (default: 4)",
+    )
+    parser.add_argument(
+        "--backoff-interval", type=int, default=DEFAULT_BACKOFF_INTERVAL_SECONDS,
+        help="Poke cadence, in seconds, once --max-early-pokes has been reached while still idle (default: 3600 / 1h)",
+    )
+    parser.add_argument("--watch-interval", type=int, default=DEFAULT_WATCH_INTERVAL_SECONDS, help="Seconds between checks of session status (default: 20)")
     parser.add_argument("--message", default=DEFAULT_POKE_MESSAGE, help="Poke message text sent to each idle session")
     parser.add_argument("--list", action="store_true", help="List active sessions once and exit (no loop)")
     parser.add_argument(
@@ -110,7 +128,10 @@ def main():
 
     use_ui = args.ui if args.ui is not None else sys.stdout.isatty()
     if use_ui:
-        run_with_ui(protocol, args.interval, args.watch_interval, args.message, args.list_refresh)
+        run_with_ui(
+            protocol, args.idle_threshold, args.max_early_pokes, args.backoff_interval,
+            args.watch_interval, args.message, args.list_refresh,
+        )
         return
 
     async def _run():
@@ -123,7 +144,9 @@ def main():
                 pass
         await run_poke_loop(
             protocol,
-            interval_seconds=args.interval,
+            idle_threshold_seconds=args.idle_threshold,
+            max_early_pokes=args.max_early_pokes,
+            backoff_interval_seconds=args.backoff_interval,
             watch_interval_seconds=args.watch_interval,
             poke_message=args.message,
             stop_event=stop_event,

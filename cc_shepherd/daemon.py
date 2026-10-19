@@ -1,15 +1,21 @@
 """
 Standalone watcher: a watcher process over coding sessions, per project.md.
-It "subscribes" to other Claude Code sessions' got-to-idle transitions and
-also pokes idle sessions every 10 minutes regardless.
+It polls other Claude Code sessions' status and pokes the ones that have
+been idling, backing off the poke rate the longer a session stays idle.
 
 There's no real subscribe/push primitive in the wire protocol (see
 protocol.py) - an idle session only ever sees an inbound message if
-something makes it look. So "subscribe to got-to-idle events" is
-implemented here, not on the wire: a short watch tick polls session status
-and diffs it against what it saw last tick, firing a poke the moment a
-session's status flips to "idle" (the event), independently of the slower
-10-minute periodic nag that keeps re-poking a session that stays idle.
+something makes it look. A short watch tick polls session status and diffs
+it against what it saw last tick to track how long each session has been
+continuously idle.
+
+A session isn't poked the instant it goes idle - short idle blips (reading
+output, switching tabs) shouldn't trigger a poke. It has to stay idle for
+DEFAULT_IDLE_THRESHOLD_SECONDS before the first poke. From there it's poked
+again every DEFAULT_IDLE_THRESHOLD_SECONDS for DEFAULT_MAX_EARLY_POKES
+pokes, then the cadence backs off to DEFAULT_BACKOFF_INTERVAL_SECONDS for as
+long as it stays idle, so a long-idle session doesn't get poked every 15
+minutes forever.
 
 Generic to any Claude Code session, unlike claude_chatter's --prime hack,
 which exists only because Antigravity specifically has no native wake path.
@@ -24,12 +30,16 @@ from .state import record_poke
 
 logger = logging.getLogger("cc_shepherd")
 
-DEFAULT_INTERVAL_SECONDS = 600  # 10 minutes: periodic re-poke of a still-idle session
-DEFAULT_WATCH_INTERVAL_SECONDS = 20  # how often to check for got-to-idle transitions
+DEFAULT_IDLE_THRESHOLD_SECONDS = 900  # 15 minutes: idle time before poking starts, and the cadence for the early pokes
+DEFAULT_MAX_EARLY_POKES = 4  # how many pokes at DEFAULT_IDLE_THRESHOLD_SECONDS cadence before backing off
+DEFAULT_BACKOFF_INTERVAL_SECONDS = 3600  # 1 hour: poke cadence once DEFAULT_MAX_EARLY_POKES has been reached
+DEFAULT_WATCH_INTERVAL_SECONDS = 20  # how often to check session status
 DEFAULT_LIST_LOG_INTERVAL_SECONDS = 60  # how often to log the current session list, independent of poking
 DEFAULT_POKE_MESSAGE = (
     "Automated check-in from cc-shepherd, a background watcher - not a request for a status report, "
-    "a prompt to keep working. Do not just describe where things stand; act, then end your turn:\n\n"
+    "a prompt to keep working. This is sent on a repeating schedule, so seeing it again, including "
+    "with the same content, is expected and not a sign of anything wrong.\n\n"
+    "Do not just describe where things stand; act, then end your turn:\n\n"
     "- If you have a read_messages tool, call it now and act on anything relevant. If you don't have "
     "one, skip this - it means this session isn't wired for cross-session messaging and that's fine.\n"
     "- If you have unfinished work from what you were given, continue it now.\n"
@@ -43,7 +53,9 @@ DEFAULT_POKE_MESSAGE = (
 
 async def run_poke_loop(
     protocol: ClaudeMessagingProtocol,
-    interval_seconds: int = DEFAULT_INTERVAL_SECONDS,
+    idle_threshold_seconds: int = DEFAULT_IDLE_THRESHOLD_SECONDS,
+    max_early_pokes: int = DEFAULT_MAX_EARLY_POKES,
+    backoff_interval_seconds: int = DEFAULT_BACKOFF_INTERVAL_SECONDS,
     watch_interval_seconds: int = DEFAULT_WATCH_INTERVAL_SECONDS,
     poke_message: str = DEFAULT_POKE_MESSAGE,
     stop_event: "asyncio.Event | None" = None,
@@ -54,7 +66,9 @@ async def run_poke_loop(
     stop_event = stop_event or asyncio.Event()
 
     last_status: dict = {}      # session name -> status last seen
-    last_poked_at: dict = {}    # session name -> monotonic time of last poke
+    idle_since: dict = {}       # session name -> monotonic time it became (continuously) idle
+    poke_count: dict = {}       # session name -> pokes sent during the current idle streak
+    last_poked_at: dict = {}    # session name -> monotonic time of last poke this idle streak
     # time.monotonic() counts from boot, not process start, so 0.0 here would make the
     # periodic log below fire on the very first tick too - right next to the "new
     # session(s)" line that tick already logs, showing the same names twice in a row.
@@ -80,19 +94,29 @@ async def run_poke_loop(
                 last_status[name] = status
 
                 if status != "idle":
+                    idle_since.pop(name, None)
+                    poke_count.pop(name, None)
+                    last_poked_at.pop(name, None)
                     continue
 
-                just_went_idle = not was_idle
-                due_for_periodic_nag = now - last_poked_at.get(name, 0) >= interval_seconds
-                if not (just_went_idle or due_for_periodic_nag):
+                if not was_idle:
+                    idle_since[name] = now
+                    poke_count[name] = 0
+
+                count = poke_count.get(name, 0)
+                early = count < max_early_pokes
+                cadence = idle_threshold_seconds if early else backoff_interval_seconds
+                reference_time = last_poked_at.get(name, idle_since.get(name, now))
+                if now - reference_time < cadence:
                     continue
 
                 result = await protocol.send_to_claude(name, poke_message)
                 last_poked_at[name] = now
+                poke_count[name] = count + 1
                 if result.get("success"):
                     record_poke(name, time.time())  # wall-clock: shared with --watch-list, a separate process
-                    reason = "just went idle" if just_went_idle else "still idle"
-                    logger.info(f"Poked '{name}' (pid {peer['pid']}, {reason}).")
+                    phase = f"early poke {count + 1}/{max_early_pokes}" if early else "backed off, hourly"
+                    logger.info(f"Poked '{name}' (pid {peer['pid']}, {phase}).")
                 else:
                     logger.warning(f"Failed to poke '{name}': {result.get('error')}")
 
@@ -107,6 +131,8 @@ async def run_poke_loop(
                 logger.info(f"Session(s) gone: {', '.join(sorted(gone))}")
             for stale_name in gone:
                 last_status.pop(stale_name, None)
+                idle_since.pop(stale_name, None)
+                poke_count.pop(stale_name, None)
                 last_poked_at.pop(stale_name, None)
 
             if now - last_list_logged_at >= list_log_interval_seconds:

@@ -44,15 +44,26 @@ uvx --from "git+file:///home/hmh/scm/cc-shepherd" cc-shepherd --send <session-na
 
 ## How the watch loop works
 
-Two independent intervals, both configurable:
+A session isn't poked the instant it goes idle — short idle blips shouldn't
+trigger a poke. The poke rate then backs off the longer it stays idle:
 
-- `--watch-interval` (default 20s): how often it polls session status. The
-  moment a session's status flips to `idle`, it's poked immediately — this is
-  the "subscribe to got-to-idle" behavior from `project.md`. The wire
-  protocol itself has no real subscribe/push primitive, so this is
-  implemented as polling plus a diff against the last-seen status.
-- `--interval` (default 600s / 10 minutes): a session that is *still* idle
-  gets re-poked on this cadence, regardless of the watch-interval polling.
+- `--watch-interval` (default 20s): how often session status is polled, to
+  track how long each session has been continuously idle. The wire protocol
+  has no real subscribe/push primitive, so this is just polling plus a diff
+  against the last-seen status.
+- `--idle-threshold` (default 900s / 15 minutes): how long a session must
+  stay continuously idle before the first poke, and the cadence for the
+  pokes after that.
+- `--max-early-pokes` (default 4): how many pokes are sent at the
+  `--idle-threshold` cadence before backing off.
+- `--backoff-interval` (default 3600s / 1 hour): the poke cadence once
+  `--max-early-pokes` has been reached, for as long as the session stays
+  idle.
+
+So by default: idle for 15 minutes → poked; still idle → poked again every
+15 minutes up to 4 times (the 15, 30, 45, 60-minute marks); still idle after
+that → poked once an hour. Going active at any point resets the streak, so
+the next idle period starts over at the 15-minute threshold.
 
 Each poke's outcome is logged to `~/.cache/cc-shepherd/last_poked.json`
 (`cc_shepherd/state.py`) so `--list`/`--watch-list`, running in a separate
@@ -71,8 +82,10 @@ table.
 |---|---|---|
 | `--name` | derived from cwd | Session name to announce on the bridge |
 | `--socket` | protocol default | Bridge socket path override |
-| `--interval` | `600` | Seconds between periodic re-pokes of a still-idle session |
-| `--watch-interval` | `20` | Seconds between checks for got-to-idle transitions |
+| `--idle-threshold` | `900` | Seconds idle before the first poke, and the cadence for the early pokes |
+| `--max-early-pokes` | `4` | Pokes at `--idle-threshold` cadence before backing off |
+| `--backoff-interval` | `3600` | Poke cadence after `--max-early-pokes` is reached |
+| `--watch-interval` | `20` | Seconds between checks of session status |
 | `--message` | see `daemon.py` | Poke message text sent to each idle session |
 | `--list` | | Print the active-session table once and exit |
 | `--watch-list` | | Live-refreshing session table in its own process until `q`/Ctrl-C (read-only, never pokes) |
