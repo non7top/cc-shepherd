@@ -55,7 +55,10 @@ async def run_poke_loop(
 
     last_status: dict = {}      # session name -> status last seen
     last_poked_at: dict = {}    # session name -> monotonic time of last poke
-    last_list_logged_at = 0.0   # monotonic time the session list was last logged, regardless of poking
+    # time.monotonic() counts from boot, not process start, so 0.0 here would make the
+    # periodic log below fire on the very first tick too - right next to the "new
+    # session(s)" line that tick already logs, showing the same names twice in a row.
+    last_list_logged_at = time.monotonic()
 
     try:
         while not stop_event.is_set():
