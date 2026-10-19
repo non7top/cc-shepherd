@@ -64,6 +64,7 @@ async def _async_main(stdscr, protocol, interval_seconds, watch_interval_seconds
         watch_interval_seconds=watch_interval_seconds,
         poke_message=poke_message,
         stop_event=stop_event,
+        list_log_interval_seconds=list_refresh_seconds,
     ))
     draw_task = asyncio.create_task(_draw_loop(stdscr, protocol, list_refresh_seconds, stop_event, log_buffer))
 

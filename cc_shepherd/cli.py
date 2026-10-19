@@ -127,6 +127,7 @@ def main():
             watch_interval_seconds=args.watch_interval,
             poke_message=args.message,
             stop_event=stop_event,
+            list_log_interval_seconds=args.list_refresh,
         )
 
     asyncio.run(_run())

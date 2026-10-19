@@ -26,6 +26,7 @@ logger = logging.getLogger("cc_shepherd")
 
 DEFAULT_INTERVAL_SECONDS = 600  # 10 minutes: periodic re-poke of a still-idle session
 DEFAULT_WATCH_INTERVAL_SECONDS = 20  # how often to check for got-to-idle transitions
+DEFAULT_LIST_LOG_INTERVAL_SECONDS = 60  # how often to log the current session list, independent of poking
 DEFAULT_POKE_MESSAGE = (
     "Automated check-in from cc-shepherd, a background watcher - not a request for a status report, "
     "a prompt to keep working. Do not just describe where things stand; act, then end your turn:\n\n"
@@ -46,6 +47,7 @@ async def run_poke_loop(
     watch_interval_seconds: int = DEFAULT_WATCH_INTERVAL_SECONDS,
     poke_message: str = DEFAULT_POKE_MESSAGE,
     stop_event: "asyncio.Event | None" = None,
+    list_log_interval_seconds: int = DEFAULT_LIST_LOG_INTERVAL_SECONDS,
 ):
     protocol.register_session_descriptor(session_name=protocol.session_name, kind="bg")
     listener_task = asyncio.create_task(protocol.start_bridge_listener())
@@ -53,6 +55,7 @@ async def run_poke_loop(
 
     last_status: dict = {}      # session name -> status last seen
     last_poked_at: dict = {}    # session name -> monotonic time of last poke
+    last_list_logged_at = 0.0   # monotonic time the session list was last logged, regardless of poking
 
     try:
         while not stop_event.is_set():
@@ -63,6 +66,7 @@ async def run_poke_loop(
                 peers = {}
 
             now = time.monotonic()
+            previously_known = set(last_status)
             seen_names = set()
             for name, peer in peers.items():
                 if peer.get("pid") == os.getpid():
@@ -89,11 +93,22 @@ async def run_poke_loop(
                 else:
                     logger.warning(f"Failed to poke '{name}': {result.get('error')}")
 
+            joined = seen_names - previously_known
+            if joined:
+                logger.info(f"New session(s): {', '.join(sorted(joined))}")
+
             # Forget sessions that disappeared, so a later same-named session
             # isn't treated as "already seen idle" from a stale entry.
-            for stale_name in set(last_status) - seen_names:
+            gone = previously_known - seen_names
+            if gone:
+                logger.info(f"Session(s) gone: {', '.join(sorted(gone))}")
+            for stale_name in gone:
                 last_status.pop(stale_name, None)
                 last_poked_at.pop(stale_name, None)
+
+            if now - last_list_logged_at >= list_log_interval_seconds:
+                logger.info(f"Active sessions ({len(seen_names)}): {', '.join(sorted(seen_names)) or 'none'}")
+                last_list_logged_at = now
 
             try:
                 await asyncio.wait_for(stop_event.wait(), timeout=watch_interval_seconds)

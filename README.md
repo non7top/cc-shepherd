@@ -58,6 +58,13 @@ Each poke's outcome is logged to `~/.cache/cc-shepherd/last_poked.json`
 (`cc_shepherd/state.py`) so `--list`/`--watch-list`, running in a separate
 process from the loop, can show a "last poked" column.
 
+Session discovery itself (`protocol.discover_sessions()`) reruns on every
+`--watch-interval` tick regardless, so new sessions and gone ones are always
+picked up; the loop also logs a "new session(s)"/"session(s) gone" line the
+moment the set changes, and a periodic full list every `--list-refresh`
+seconds, so the plain log output stays informative even without the curses
+table.
+
 ## Flags
 
 | Flag | Default | Meaning |
