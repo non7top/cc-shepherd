@@ -76,7 +76,7 @@ def main():
         prog="cc-shepherd",
         description="Standalone daemon that periodically pokes idle Claude Code sessions so they check their inbox.",
     )
-    parser.add_argument("--name", help="Session name to announce (default: derived from cwd)")
+    parser.add_argument("--name", default="shepherd-monitor", help="Session name to announce (default: shepherd-monitor)")
     parser.add_argument("--socket", help="Bridge socket path override")
     parser.add_argument(
         "--idle-threshold", type=int, default=DEFAULT_IDLE_THRESHOLD_SECONDS,
