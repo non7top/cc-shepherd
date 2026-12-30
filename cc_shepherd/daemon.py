@@ -25,7 +25,7 @@ import time
 import asyncio
 import logging
 
-from .protocol import ClaudeMessagingProtocol
+from .protocol import AGENT, ClaudeMessagingProtocol
 from .state import record_poke
 
 logger = logging.getLogger("cc_shepherd")
@@ -34,6 +34,7 @@ DEFAULT_IDLE_THRESHOLD_SECONDS = 900  # 15 minutes: idle time before poking star
 DEFAULT_MAX_EARLY_POKES = 4  # how many pokes at DEFAULT_IDLE_THRESHOLD_SECONDS cadence before backing off
 DEFAULT_BACKOFF_INTERVAL_SECONDS = 3600  # 1 hour: poke cadence once DEFAULT_MAX_EARLY_POKES has been reached
 DEFAULT_WATCH_INTERVAL_SECONDS = 20  # how often to check session status
+POKE_REPLY_SECONDS = 120  # idle again this soon after a poke: it only answered the poke
 DEFAULT_LIST_LOG_INTERVAL_SECONDS = 60  # how often to log the current session list, independent of poking
 DEFAULT_POKE_MESSAGE = (
     "Automated check-in from cc-shepherd, a background watcher - not a request for a status report, "
@@ -61,7 +62,7 @@ async def run_poke_loop(
     stop_event: "asyncio.Event | None" = None,
     list_log_interval_seconds: int = DEFAULT_LIST_LOG_INTERVAL_SECONDS,
 ):
-    protocol.register_session_descriptor(session_name=protocol.session_name, kind="bg")
+    protocol.register_session_descriptor(session_name=protocol.session_name, kind="bg", agent=AGENT)
     listener_task = asyncio.create_task(protocol.start_bridge_listener())
     stop_event = stop_event or asyncio.Event()
 
@@ -86,7 +87,7 @@ async def run_poke_loop(
             previously_known = set(last_status)
             seen_names = set()
             for name, peer in peers.items():
-                if peer.get("pid") == os.getpid():
+                if peer.get("pid") == os.getpid() or peer.get("agent") == AGENT:
                     continue
                 seen_names.add(name)
                 status = peer.get("status")
@@ -94,14 +95,12 @@ async def run_poke_loop(
                 last_status[name] = status
 
                 if status != "idle":
-                    idle_since.pop(name, None)
-                    poke_count.pop(name, None)
-                    last_poked_at.pop(name, None)
                     continue
 
-                if not was_idle:
+                if not was_idle and now - last_poked_at.get(name, float("-inf")) > POKE_REPLY_SECONDS:
                     idle_since[name] = now
                     poke_count[name] = 0
+                    last_poked_at.pop(name, None)
 
                 count = poke_count.get(name, 0)
                 early = count < max_early_pokes
