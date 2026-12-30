@@ -4,7 +4,7 @@ It polls other Claude Code sessions' status and pokes the ones that have
 been idling, backing off the poke rate the longer a session stays idle.
 
 There's no real subscribe/push primitive in the wire protocol (see
-protocol.py) - an idle session only ever sees an inbound message if
+claude-chatter) - an idle session only ever sees an inbound message if
 something makes it look. A short watch tick polls session status and diffs
 it against what it saw last tick to track how long each session has been
 continuously idle.
@@ -25,10 +25,13 @@ import time
 import asyncio
 import logging
 
-from .protocol import AGENT, ClaudeMessagingProtocol
+from claude_chatter import ClaudeClient
+
 from .state import record_poke
 
 logger = logging.getLogger("cc_shepherd")
+
+AGENT = "cc-shepherd"
 
 DEFAULT_IDLE_THRESHOLD_SECONDS = 900  # 15 minutes: idle time before poking starts, and the cadence for the early pokes
 DEFAULT_MAX_EARLY_POKES = 4  # how many pokes at DEFAULT_IDLE_THRESHOLD_SECONDS cadence before backing off
@@ -53,7 +56,7 @@ DEFAULT_POKE_MESSAGE = (
 
 
 async def run_poke_loop(
-    protocol: ClaudeMessagingProtocol,
+    protocol: ClaudeClient,
     idle_threshold_seconds: int = DEFAULT_IDLE_THRESHOLD_SECONDS,
     max_early_pokes: int = DEFAULT_MAX_EARLY_POKES,
     backoff_interval_seconds: int = DEFAULT_BACKOFF_INTERVAL_SECONDS,
@@ -78,7 +81,7 @@ async def run_poke_loop(
     try:
         while not stop_event.is_set():
             try:
-                peers = await protocol.discover_sessions()
+                peers = await protocol.verify_and_purge_sessions()
             except OSError as e:
                 logger.error(f"Session discovery failed: {e}")
                 peers = {}

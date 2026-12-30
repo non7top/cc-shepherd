@@ -6,7 +6,8 @@ import asyncio
 import argparse
 import logging
 
-from .protocol import ClaudeMessagingProtocol
+from claude_chatter import ClaudeClient
+
 from .daemon import (
     run_poke_loop,
     DEFAULT_IDLE_THRESHOLD_SECONDS,
@@ -21,6 +22,8 @@ from .tui import run_with_ui
 
 logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("cc_shepherd")
+# The library logs every session scan at INFO.
+logging.getLogger("claude_chatter").setLevel(logging.WARNING)
 
 DEFAULT_LIST_REFRESH_SECONDS = 60  # 1 minute
 
@@ -55,7 +58,7 @@ def _run_watch_list(protocol, refresh_seconds):
         while True:
             now = time.time()
             if now >= next_draw:
-                peers = asyncio.run(protocol.discover_sessions())
+                peers = asyncio.run(protocol.verify_and_purge_sessions())
                 last_poked = read_last_poked()
                 max_y, max_x = stdscr.getmaxyx()
                 stdscr.erase()
@@ -112,10 +115,10 @@ def main():
     parser.add_argument("--no-ui", dest="ui", action="store_false", help="Plain scrolling log output instead of the live table")
     args = parser.parse_args()
 
-    protocol = ClaudeMessagingProtocol(bridge_socket_path=args.socket, session_name=args.name)
+    protocol = ClaudeClient(bridge_socket_path=args.socket, session_name=args.name, enable_storage=False)
 
     if args.list:
-        peers = asyncio.run(protocol.discover_sessions())
+        peers = asyncio.run(protocol.verify_and_purge_sessions())
         _print_session_table(peers, read_last_poked())
         return
 
