@@ -4,10 +4,8 @@ Standalone watcher that pokes idle Claude Code sessions so they check their
 cross-session inbox and keep working instead of sitting idle. Not an MCP
 server or plugin - it's a background daemon process you run in a loop.
 
-It joins the [claude-chatter](https://github.com/non7top/claude-chatter)
-cross-session messaging bridge as a peer session, using that library's wire
-protocol (see `cc_shepherd/protocol.py`), but never reads another session's
-`.key` file to act as it - it only sends pokes under its own identity. See
+It joins the cross-session messaging bridge as a peer session, using the
+[claude-chatter](https://github.com/non7top/claude-chatter) library. See
 `project.md` for the original design spec.
 
 ## Run it
@@ -70,7 +68,7 @@ Each successful poke is logged to `~/.cache/cc-shepherd/last_poked.json`
 (`cc_shepherd/state.py`) so `--list`/`--watch-list`, running in a separate
 process from the loop, can show a "last poked" column.
 
-Session discovery itself (`protocol.discover_sessions()`) reruns on every
+Session discovery itself (`verify_and_purge_sessions()`) reruns on every
 `--watch-interval` tick regardless, so new sessions and gone ones are always
 picked up; the loop also logs a "new session(s)"/"session(s) gone" line the
 moment the set changes, and a periodic full list every `--list-refresh`
@@ -93,3 +91,12 @@ table.
 | `--list-refresh` | `60` | Refresh seconds for `--watch-list`, and for the table in `--ui` mode |
 | `--send SESSION MESSAGE` | | Send one message and exit |
 | `--ui` / `--no-ui` | on when stdout is a tty | Show the live table + activity log alongside the poke loop, in one process |
+
+## License
+
+Apache 2.0, see `LICENSE`. If you use or build on cc-shepherd, please credit it
+with a link to this repository (see `NOTICE`).
+
+## Development
+
+`make test` runs the tests in a container.
