@@ -20,8 +20,8 @@ def session_rows(peers, last_poked):
     return rows
 
 
-COLUMN_HEADER = f"{'NAME':<30}{'PID':<10}{'STATUS':<10}{'LAST POKED':<12}SOCKET"
+COLUMN_HEADER = f"{'NAME':<30} {'PID':<10}{'STATUS':<10}{'LAST POKED':<12}SOCKET"
 
 
 def format_row(name, pid, status, poked, socket):
-    return f"{name:<30}{pid:<10}{status:<10}{poked:<12}{socket}"
+    return f"{name:<30} {pid:<10}{status:<10}{poked:<12}{socket}"

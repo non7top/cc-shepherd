@@ -79,8 +79,10 @@ async def _async_main(
     ))
     draw_task = asyncio.create_task(_draw_loop(stdscr, protocol, list_refresh_seconds, stop_event, log_buffer))
 
-    await draw_task
+    # A crashed poke loop must end the UI too, or the table looks alive while nothing is poked.
+    await asyncio.wait({poke_task, draw_task}, return_when=asyncio.FIRST_COMPLETED)
     stop_event.set()
+    await draw_task
     await poke_task
 
 
