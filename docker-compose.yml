@@ -1,0 +1,17 @@
+name: cc-shepherd
+x-labels: &labels
+  local.repo: non7top/cc-shepherd
+  local.purpose: test runner
+  local.lifecycle: disposable
+services:
+  test:
+    build: .
+    image: cc-shepherd-test
+    init: true
+    user: "${DOCKER_UID:-1000}:${DOCKER_GID:-1000}"
+    labels: *labels
+    volumes: [".:/app:ro"]
+    command: python -m pytest -q -p no:cacheprovider tests
+networks:
+  default:
+    labels: *labels

@@ -1,1 +1,0 @@
-claude-chatter-mcp @ git+https://github.com/non7top/claude-chatter-mcp.git
